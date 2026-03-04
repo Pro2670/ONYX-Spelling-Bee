@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>ONYX Spelling Bee</title>
+<style>
+body{
+margin:0;
+font-family:Arial, sans-serif;
+background:linear-gradient(#0f2027,#203a43,#2c5364);
+color:white;
+text-align:center;
+overflow:hidden;
+}
+
+.screen{
+display:none;
+height:100vh;
+justify-content:center;
+align-items:center;
+flex-direction:column;
+padding:20px;
+}
+
+.active{display:flex;}
+
+button{
+padding:10px 20px;
+margin:8px;
+font-size:16px;
+border:none;
+border-radius:8px;
+cursor:pointer;
+}
+
+input{
+padding:10px;
+font-size:18px;
+border-radius:8px;
+border:none;
+width:200px;
+}
+
+#gameBox{
+background:rgba(0,0,0,0.6);
+padding:25px;
+border-radius:20px;
+min-width:320px;
+}
+
+#resay{
+color:#00c6ff;
+cursor:pointer;
+margin-bottom:10px;
+font-weight:bold;
+}
+
+.drip{
+position:fixed;
+width:5px;
+height:120px;
+background:linear-gradient(to bottom,#00c6ff,transparent);
+animation:drip linear infinite;
+}
+
+@keyframes drip{
+0%{top:-120px;opacity:1;}
+100%{top:100vh;opacity:0;}
+}
+
+.left{left:5px;}
+.right{right:5px;}
+
+.leaderboard{
+max-height:150px;
+overflow:auto;
+font-size:14px;
+}
+</style>
+</head>
+<body>
+
+<!-- SPLASH -->
+<div id="splash" class="screen active">
+<h1>🐝 ONYX Spelling Bee</h1>
+<p>The Ultimate Challenge</p>
+<button onclick="goMenu()">Enter</button>
+</div>
+
+<!-- MENU -->
+<div id="menu" class="screen">
+<h2>Main Menu</h2>
+<button onclick="goDifficulty()">Play</button>
+<button onclick="goLeaderboard()">Leaderboard</button>
+<button onclick="goSettings()">Settings</button>
+</div>
+
+<!-- DIFFICULTY -->
+<div id="difficulty" class="screen">
+<h2>Select Difficulty</h2>
+<button onclick="startGame('easy')">Easy</button>
+<button onclick="startGame('normal')">Normal</button>
+<button onclick="startGame('medium')">Medium</button>
+<button onclick="startGame('hard')">Hard</button>
+<button onclick="startGame('veryhard')">Very Hard</button>
+<button onclick="goMenu()">Back</button>
+</div>
+
+<!-- GAME -->
+<div id="game" class="screen">
+<div id="gameBox">
+<div id="resay" onclick="speakWord()">🔊 Re-Say</div>
+<div id="timer"></div>
+<div id="lives"></div>
+<input id="answer" placeholder="Type spelling..." autocomplete="off"/>
+<br>
+<button onclick="checkAnswer()">Submit</button>
+<div id="score"></div>
+<div id="streak"></div>
+<button onclick="endGame()">Back To Menu</button>
+</div>
+</div>
+
+<!-- SETTINGS -->
+<div id="settings" class="screen">
+<h2>Settings</h2>
+<label><input type="checkbox" id="toggleVFX" checked> Water VFX</label><br>
+<label><input type="checkbox" id="toggleVoice" checked> Voice</label><br>
+<label><input type="checkbox" id="toggleMusic" checked> Music</label><br>
+<label><input type="checkbox" id="toggleSFX" checked> SFX</label><br>
+<label><input type="checkbox" id="toggleTimer" checked> Timer Mode</label><br>
+<h3>Voices</h3>
+<div id="voiceList" style="max-height:150px;overflow:auto;"></div>
+<button onclick="goMenu()">Back</button>
+</div>
+
+<!-- LEADERBOARD -->
+<div id="leaderboardScreen" class="screen">
+<h2>Leaderboard</h2>
+<div class="leaderboard" id="leaderboard"></div>
+<button onclick="goMenu()">Back</button>
+</div>
+
+<script>
+let difficulty="easy";
+let currentWord="";
+let score=0;
+let lives=3;
+let streak=0;
+let timerInterval;
+let timeLeft=10;
+let voices=[];
+let selectedVoice=null;
+
+/* BIG WORD POOLS */
+const words={
+easy:["cat","dog","sun","book","tree","milk","fish","ball","star","apple"],
+normal:["yellow","planet","silver","window","orange","garden","pencil","cloud"],
+medium:["calendar","beautiful","triangle","umbrella","chocolate","adventure"],
+hard:["carnivore","commotion","rhythm","awkward","luxurious","quarantine","xylophone"],
+veryhard:[
+"antidisestablishmentarianism",
+"floccinaucinihilipilification",
+"pneumonoultramicroscopicsilicovolcanoconiosis",
+"hippopotomonstrosesquipedaliophobia",
+"sesquipedalian",
+"otorhinolaryngological",
+"thyroparathyroidectomized"
+]};
+
+/* SIMPLE DEFINITIONS */
+const definitions={
+carnivore:"An animal that eats meat.",
+commotion:"A noisy disturbance.",
+sesquipedalian:"Given to using long words."
+};
+
+/* AUDIO */
+const correctSFX=new Audio("https://actions.google.com/sounds/v1/cartoon/clang_and_wobble.ogg");
+const wrongSFX=new Audio("https://actions.google.com/sounds/v1/cartoon/boing.ogg");
+const clickSFX=new Audio("https://actions.google.com/sounds/v1/cartoon/pop.ogg");
+const music=new Audio("https://actions.google.com/sounds/v1/ambiences/bird_forest_ambience.ogg");
+music.loop=true;
+
+/* SCREEN SWITCH */
+function show(id){
+document.querySelectorAll(".screen").forEach(s=>s.classList.remove("active"));
+document.getElementById(id).classList.add("active");
+}
+
+function goMenu(){ show("menu"); }
+function goDifficulty(){ show("difficulty"); }
+function goSettings(){ show("settings"); }
+function goLeaderboard(){ updateLeaderboard(); show("leaderboardScreen"); }
+
+/* START GAME */
+function startGame(diff){
+difficulty=diff;
+score=0;
+lives=3;
+streak=0;
+updateUI();
+show("game");
+newWord();
+if(document.getElementById("toggleMusic").checked) music.play();
+}
+
+/* NEW WORD */
+function newWord(){
+const list=words[difficulty];
+currentWord=list[Math.floor(Math.random()*list.length)];
+speakWord();
+resetTimer();
+}
+
+/* CHECK */
+function checkAnswer(){
+playClick();
+let val=document.getElementById("answer").value.trim().toLowerCase();
+if(val===currentWord.toLowerCase()){
+if(document.getElementById("toggleSFX").checked) correctSFX.play();
+streak++;
+score+=10+(streak*2);
+}else{
+if(document.getElementById("toggleSFX").checked) wrongSFX.play();
+alert("Wrong! "+(definitions[currentWord]||"No definition available."));
+lives--;
+streak=0;
+}
+document.getElementById("answer").value="";
+updateUI();
+if(lives<=0){ gameOver(); return; }
+newWord();
+}
+
+/* TIMER */
+function resetTimer(){
+clearInterval(timerInterval);
+if(!document.getElementById("toggleTimer").checked) return;
+timeLeft=10;
+timerInterval=setInterval(()=>{
+timeLeft--;
+document.getElementById("timer").innerText="Time: "+timeLeft;
+if(timeLeft<=0){
+lives--;
+updateUI();
+newWord();
+}
+},1000);
+}
+
+/* UPDATE UI */
+function updateUI(){
+document.getElementById("score").innerText="Score: "+score;
+document.getElementById("lives").innerText="Lives: "+lives;
+document.getElementById("streak").innerText="Streak: "+streak;
+}
+
+/* GAME OVER */
+function gameOver(){
+clearInterval(timerInterval);
+music.pause();
+let name=prompt("Game Over! Enter your name:");
+if(name){
+let board=JSON.parse(localStorage.getItem("onyxBoard")||"[]");
+board.push({name,score});
+board.sort((a,b)=>b.score-a.score);
+board=board.slice(0,10);
+localStorage.setItem("onyxBoard",JSON.stringify(board));
+}
+goMenu();
+}
+
+/* LEADERBOARD */
+function updateLeaderboard(){
+let board=JSON.parse(localStorage.getItem("onyxBoard")||"[]");
+let html="";
+board.forEach(p=>html+=p.name+" - "+p.score+"<br>");
+document.getElementById("leaderboard").innerHTML=html||"No scores yet.";
+}
+
+/* SPEECH */
+function speakWord(){
+if(!document.getElementById("toggleVoice").checked) return;
+let u=new SpeechSynthesisUtterance(currentWord);
+if(selectedVoice) u.voice=selectedVoice;
+speechSynthesis.speak(u);
+}
+
+/* LOAD VOICES */
+function loadVoices(){
+voices=speechSynthesis.getVoices();
+let list=document.getElementById("voiceList");
+list.innerHTML="";
+voices.forEach(v=>{
+let btn=document.createElement("button");
+btn.innerText=v.name;
+btn.onclick=()=>selectedVoice=v;
+list.appendChild(btn);
+});
+let male=voices.find(v=>v.name.toLowerCase().includes("male"));
+selectedVoice=male||voices[0];
+}
+speechSynthesis.onvoiceschanged=loadVoices;
+
+/* VFX */
+setInterval(()=>{
+if(!document.getElementById("toggleVFX").checked) return;
+createDrip("left");
+createDrip("right");
+},800);
+
+function createDrip(side){
+let d=document.createElement("div");
+d.className="drip "+side;
+d.style.animationDuration=(2+Math.random()*3)+"s";
+document.body.appendChild(d);
+setTimeout(()=>d.remove(),4000);
+}
+
+/* SFX Click */
+function playClick(){
+if(document.getElementById("toggleSFX").checked) clickSFX.play();
+}
+
+/* END */
+function endGame(){
+music.pause();
+clearInterval(timerInterval);
+goMenu();
+}
+</script>
+</body>
+</html>
